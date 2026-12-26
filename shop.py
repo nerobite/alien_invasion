@@ -1,6 +1,7 @@
 import pygame
 
 from button import Button
+from settings import ARMOR_STEP, DAMAGE_STEP, HULL_STEP
 from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, FPS, UPGRADES, UPGRADE_ORDER,
                       WEAPONS, WEAPON_ORDER, AMMO, AMMO_ORDER, SHIPS, SHIP_ORDER,
                       compute_stats)
@@ -19,14 +20,14 @@ def upgrade_effect(key, level):
     """Описание действия улучшения на заданном уровне (без учета корпуса)."""
     s = compute_stats({"upgrades": {key: level}})
     return {
-        "damage": f"Урон +{level * 20}%",
+        "damage": f"Урон +{round(level * DAMAGE_STEP * 100)}%",
         "firerate": f"Темп стрельбы +{round((1 / 0.92 ** level - 1) * 100)}%",
         "guns": f"Стволов: +{level}",
-        "armor": f"Поглощает +{level * 7}% урона",
-        "hull": f"Здоровье +{level * 25}",
+        "armor": f"Поглощает +{round(level * ARMOR_STEP * 100)}% урона",
+        "hull": f"Здоровье +{level * HULL_STEP}",
         "lives": f"Кораблей: +{level}",
         "engine": f"Скорость +{level * 12}%",
-        "regen": f"Ремонт: {s['regen']:.0f} ед./сек",
+        "regen": f"Ремонт: {s['regen']:.1f} ед./сек",
     }[key]
 
 

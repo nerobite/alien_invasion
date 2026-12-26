@@ -50,6 +50,19 @@ FORMATION_TOP = 95
 SLOT_W, SLOT_H = 76, 50
 FLEET_DROP = 14
 
+# ------------------------------------------------------------------ баланс
+COIN_FALLOFF = 0.015      # на сколько с каждым уровнем дешевеет награда
+COIN_MIN_RATE = 0.55      # но не ниже этой доли
+HP_GROWTH = 0.1           # прирост здоровья врагов за уровень
+HP_GROWTH_SQ = 0.0025      # ускорение роста (ощущается с середины игры)
+DAMAGE_GROWTH = 0.055      # прирост урона врагов за уровень
+COOP_HP = 0.8             # добавка к здоровью врагов за второго игрока
+ARMOR_STEP, ARMOR_MAX = 0.04, 0.6   # броня за уровень улучшения и потолок
+HULL_STEP = 15            # прочность за уровень улучшения
+REGEN_STEP = 0.4          # здоровья в секунду за уровень ремонтных дронов
+PET_REPAIR = 0.3          # здоровья в секунду чинит питомец
+DAMAGE_STEP = 0.15        # урон за уровень улучшения оружия
+
 # ------------------------------------------------------------------ миры
 # Каждый мир — LEVELS_PER_WORLD уровней, последний из них — босс мира.
 # hazard — уникальная механика среды; planet — декор фона (pos, radius, color, ring).
@@ -111,13 +124,13 @@ WORLDS = [
 # ------------------------------------------------------------------ сложность
 # hp/damage/fire/speed — множители для пришельцев, coins — для награды.
 DIFFICULTIES = {
-    "easy": dict(name="Лёгкий", hp=0.7, damage=0.6, fire=0.7, speed=0.85, coins=0.75,
+    "easy": dict(name="Лёгкий", hp=0.7, damage=0.6, fire=0.7, speed=0.85, coins=0.9,
                  color=(90, 220, 120)),
     "normal": dict(name="Нормальный", hp=1.0, damage=1.0, fire=1.0, speed=1.0, coins=1.0,
                    color=(120, 180, 255)),
-    "hard": dict(name="Сложный", hp=1.4, damage=1.3, fire=1.3, speed=1.15, coins=1.6,
+    "hard": dict(name="Сложный", hp=1.6, damage=1.5, fire=1.5, speed=1.15, coins=1.4,
                  color=(255, 170, 60)),
-    "nightmare": dict(name="Кошмар", hp=2.0, damage=1.7, fire=1.6, speed=1.3, coins=2.5,
+    "nightmare": dict(name="Кошмар", hp=2.5, damage=2.4, fire=2.0, speed=1.3, coins=1.5,
                       color=(255, 70, 70)),
 }
 DIFFICULTY_ORDER = ["easy", "normal", "hard", "nightmare"]
@@ -501,14 +514,14 @@ def compute_stats(loadout):
         weapon=weapon_id,
         ship=ship_id,
         ammo=ammo_id,
-        max_hp=ship["hp"] + 25 * lvl("hull"),
-        armor=min(0.8, ship["armor"] + 0.07 * lvl("armor")),
+        max_hp=ship["hp"] + HULL_STEP * lvl("hull"),
+        armor=min(ARMOR_MAX, ship["armor"] + ARMOR_STEP * lvl("armor")),
         lives=3 + ship["lives"] + lvl("lives"),
         guns=min(MAX_GUNS, 1 + ship["guns"] + lvl("guns")),
-        damage_mult=ship["damage"] * (1 + 0.2 * lvl("damage")),
+        damage_mult=ship["damage"] * (1 + DAMAGE_STEP * lvl("damage")),
         cooldown=max(3, round(weapon["cooldown"] * 0.92 ** lvl("firerate") / ship["firerate"])),
         speed=ship["speed"] * (1 + 0.12 * lvl("engine")),
-        regen=1.0 * lvl("regen"),
+        regen=REGEN_STEP * lvl("regen"),
     )
     stats["dps"] = (stats["guns"] * weapon["damage"] * ammo["damage"] * stats["damage_mult"]
                     * FPS / stats["cooldown"])

@@ -47,7 +47,7 @@ class Alien:
         else:
             self.state = "formation"
 
-        base_coins = info["coins"] + (10 * level if self.is_boss else (level - 1) // 5)
+        base_coins = info["coins"] + (5 * level if self.is_boss else (level - 1) // 8)
         self.coins = max(1, round(base_coins * coin_mult))
         self.max_hp = self.hp = info["hp"] * hp_scale
         self.points = int(info["points"] * (1 + 0.1 * (level - 1)))

@@ -7,7 +7,8 @@ from alien import Alien
 from bullet import Bullet, EnemyBullet
 from debris import Wreck, Pickup, CoinDrop
 from meteor import Meteor
-from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, FORMATION_TOP, SLOT_W, SLOT_H,
+from settings import (HP_GROWTH, HP_GROWTH_SQ, DAMAGE_GROWTH, COOP_HP, COIN_FALLOFF, COIN_MIN_RATE,
+                      SCREEN_WIDTH, SCREEN_HEIGHT, FORMATION_TOP, SLOT_W, SLOT_H,
                       FLEET_DROP, PLAYER_COLORS, WORLDS, LEVELS_PER_WORLD,
                       DIFFICULTIES, AMMO_ORDER, ALIEN_TYPES, BOSS_ATTACKS, WRECKS,
                       WRECKS_PER_10S, PICKUPS, WEAPON_ORDER, WEAPONS, SHIPS,
@@ -101,15 +102,22 @@ class GameWorld:
         return 1.0
 
     # ------------------------------------------------------------ волны и формации
+    @property
+    def coin_rate(self):
+        """Чем дальше забег, тем скромнее награда относительно силы врагов."""
+        return max(COIN_MIN_RATE, 1.0 - COIN_FALLOFF * (self.level - 1))
+
     def _hp_scale(self):
         """Пришельцы крепче с каждым уровнем, в игре вдвоем и на высокой сложности."""
-        return ((1 + 0.1 * (self.level - 1)) * (1 + 0.6 * (len(self.players) - 1))
+        step = self.level - 1
+        return ((1 + HP_GROWTH * step + HP_GROWTH_SQ * step * step)
+                * (1 + COOP_HP * (len(self.players) - 1))
                 * self.diff["hp"])
 
     def _new_alien(self, kind, x, y, hp_scale=None, entry_from=None):
         fire_mult = self.diff["fire"] * (1.2 if self.world.get("hazard") == "barrage" else 1.0)
         return Alien(kind, x, y, self.level, hp_scale or self._hp_scale(),
-                     self.diff["coins"] * self._world_coin_mult(), fire_mult,
+                     self.diff["coins"] * self._world_coin_mult() * self.coin_rate, fire_mult,
                      entry_from=entry_from)
 
     def _show_banner(self, text, frames=150):
@@ -177,7 +185,7 @@ class GameWorld:
         top = FORMATION_TOP
         title = f"Мир {self.world_index + 1}: {self.world['name']} — уровень {self.level_in_world}"
         if self.is_boss_level:
-            boss_scale = ((3 + 0.7 * self.level) * (1 + 0.6 * (len(self.players) - 1))
+            boss_scale = ((3 + 0.5 * self.level) * (1 + COOP_HP * (len(self.players) - 1))
                           * self.diff["hp"])
             self.aliens.append(self._new_alien(self.world["boss"], SCREEN_WIDTH / 2, -100,
                                                boss_scale))
@@ -961,7 +969,8 @@ class GameWorld:
             self.meteors.clear()
             self.rush = False
             self.clear_timer = WAVE_CLEAR_DELAY
-            bonus = max(1, round((5 + 2 * self.level) * self.diff["coins"] * self._world_coin_mult()))
+            bonus = max(1, round((5 + 2 * self.level) * self.diff["coins"] * self._world_coin_mult()
+                              * self.coin_rate))
             saved = kind == "escort" and obj["hp"] > 0
             if saved:
                 self.events.append(["es"])
@@ -1046,7 +1055,7 @@ class GameWorld:
 
     # ------------------------------------------------------------ огонь пришельцев и боссов
     def _power(self):
-        return (1 + 0.035 * (self.level - 1)) * self.diff["damage"]
+        return (1 + DAMAGE_GROWTH * (self.level - 1)) * self.diff["damage"]
 
     def _shoot(self, x, y, angle, speed, damage, kind):
         self.enemy_bullets.append(EnemyBullet(x, y, speed * math.cos(angle),

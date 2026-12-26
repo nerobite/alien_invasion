@@ -4,7 +4,8 @@ import random
 import pygame
 
 from bullet import Bullet
-from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, SHIP_MIN_Y, FPS, GUN_LAYOUTS,
+from settings import (PET_REPAIR,
+                      SCREEN_WIDTH, SCREEN_HEIGHT, SHIP_MIN_Y, FPS, GUN_LAYOUTS,
                       SHIPS, COMBO_WINDOW, combo_tier, compute_stats)
 
 DASH_DURATION = 13
@@ -187,7 +188,7 @@ class PlayerShip:
         if self.pet_block:
             self.pet_block -= 1
         if self.pet >= 5:
-            self.hp = min(self.max_hp, self.hp + 1.0 / FPS)
+            self.hp = min(self.max_hp, self.hp + PET_REPAIR / FPS)
         if self.pet_cd:
             self.pet_cd -= 1
         elif self.pet >= 2 and world is not None and world.aliens:
