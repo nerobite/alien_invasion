@@ -6,6 +6,7 @@ from player_profile import Profile
 from renderer import Renderer
 from scenes import MenuScene
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, FPS, BG_COLOR
+from sound import SoundManager
 from star import Starfield
 from utils import resource_path
 
@@ -27,8 +28,9 @@ class AlienInvasion:
         self.clock = pygame.time.Clock()
 
         self.profile = Profile()
+        self.sound = SoundManager(self.profile.sfx_enabled, self.profile.music_enabled)
         self.starfield = Starfield()
-        self.renderer = Renderer()
+        self.renderer = Renderer(self.sound)
         self.scene = MenuScene(self)
 
     def switch(self, scene, close=True):

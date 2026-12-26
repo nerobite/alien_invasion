@@ -88,6 +88,7 @@ class ShopScene:
         for key, button in self.tab_buttons.items():
             if button.clicked(event):
                 self.tab = key
+                self.app.sound.play("click")
         if self.tab == "upgrades":
             for key, button in self.upgrade_buttons.items():
                 if button.clicked(event):
@@ -95,8 +96,10 @@ class ShopScene:
                     if price is None:
                         self._notify("Достигнут максимальный уровень")
                     elif profile.buy_upgrade(key):
+                        self.app.sound.play("buy")
                         self._notify(f"Куплено: {UPGRADES[key]['name']} — ур. {profile.upgrades[key]}")
                     else:
+                        self.app.sound.play("pickup_bad", 0.5)
                         self._notify(f"Не хватает монет: нужно еще {price - profile.coins}")
             return
         table, _ = ITEM_TABLES[self.tab]
@@ -106,10 +109,13 @@ class ShopScene:
             name = table[item_id]["name"]
             if profile.owns(kind, item_id):
                 profile.select_item(kind, item_id)
+                self.app.sound.play("click")
                 self._notify(f"Выбрано: {name}")
             elif profile.buy_item(kind, item_id):
+                self.app.sound.play("buy")
                 self._notify(f"Куплено и выбрано: {name}")
             else:
+                self.app.sound.play("pickup_bad", 0.5)
                 self._notify(f"Не хватает монет: нужно еще {table[item_id]['price'] - profile.coins}")
 
     def update(self):
@@ -192,19 +198,23 @@ class ShopScene:
             guns = compute_stats(dict(profile.loadout(), ship=item_id))["guns"]
             image = self.app.renderer.armed_ship(item_id, profile.weapon, guns)
             big = pygame.transform.smoothscale(image, (image.get_width() * 2, image.get_height() * 2))
-            screen.blit(big, big.get_rect(center=(rect.centerx, rect.y + 85)))
-            draw_text(screen, info["name"], 24, (255, 255, 255), (rect.centerx, rect.y + 160), "midtop", True)
-            y = draw_wrapped(screen, info["desc"], 16, (170, 220, 255), (rect.x + 14, rect.y + 192),
-                             rect.width - 28)
+            screen.blit(big, big.get_rect(center=(rect.centerx, rect.y + 72)))
+            draw_text(screen, info["name"], 22, (255, 255, 255), (rect.centerx, rect.y + 138), "midtop", True)
+            y = draw_wrapped(screen, info["desc"], 15, (170, 220, 255), (rect.x + 12, rect.y + 166),
+                             rect.width - 24)
             stats = [f"Здоровье: {info['hp']}", f"Скорость: {info['speed']:g}",
                      f"Броня: {round(info['armor'] * 100)}%", f"Урон: x{info['damage']:g}",
-                     f"Темп стрельбы: x{info['firerate']:g}"]
+                     f"Темп: x{info['firerate']:g}"]
             if info["guns"]:
                 stats.append(f"Стволов: +{info['guns']}")
             if info["lives"]:
                 stats.append(f"Кораблей: +{info['lives']}")
             for n, text in enumerate(stats):
-                draw_text(screen, text, 16, (210, 210, 210), (rect.x + 14, y + 6 + n * 21))
+                draw_text(screen, text, 14, (210, 210, 210), (rect.x + 12, y + 2 + n * 17))
+            ult_y = y + 6 + len(stats) * 17
+            draw_text(screen, f"Ульта: {info['ult_name']}", 14, (255, 220, 80), (rect.x + 12, ult_y), bold=True)
+            draw_wrapped(screen, info["ult_desc"], 13, (220, 200, 150), (rect.x + 12, ult_y + 17),
+                         rect.width - 24)
         else:
             if kind == "weapon":
                 number = WEAPON_ORDER.index(item_id) + 1

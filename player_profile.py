@@ -29,6 +29,9 @@ class Profile:
         self.start_world = 0
         self.controls = "both"
         self.autofire = False
+        self.sfx_enabled = True
+        self.music_enabled = True
+        self.achievements = []
         self.load()
 
     def load(self):
@@ -71,6 +74,9 @@ class Profile:
         self.start_world = max(0, min(int(data.get("start_world", 0)), self.unlocked_world))
         self.controls = data.get("controls", "both")
         self.autofire = bool(data.get("autofire", False))
+        self.sfx_enabled = bool(data.get("sfx_enabled", True))
+        self.music_enabled = bool(data.get("music_enabled", True))
+        self.achievements = list(data.get("achievements", []))
 
     def save(self):
         data = {
@@ -82,6 +88,9 @@ class Profile:
             "start_world": self.start_world,
             "controls": self.controls,
             "autofire": self.autofire,
+            "sfx_enabled": self.sfx_enabled,
+            "music_enabled": self.music_enabled,
+            "achievements": self.achievements,
         }
         for _, owned_attr, current_attr in ITEM_KINDS.values():
             data[owned_attr] = getattr(self, owned_attr)

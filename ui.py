@@ -7,16 +7,21 @@ from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, WORLDS, DIFFICULTIES, DIFFICU
 from utils import draw_text, draw_coin, get_font
 
 CENTER_X = SCREEN_WIDTH // 2
+_dim_cache = {}
 
 
 def dim_screen(screen, alpha=170):
-    overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-    overlay.fill((0, 0, 10, alpha))
+    """Затемнение экрана (поверхность кэшируется, без ежекадровых аллокаций)."""
+    overlay = _dim_cache.get(alpha)
+    if overlay is None:
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 10, alpha))
+        _dim_cache[alpha] = overlay
     screen.blit(overlay, (0, 0))
 
 
-def draw_panel(screen, rect, border=(90, 90, 160)):
-    pygame.draw.rect(screen, (18, 18, 40), rect, border_radius=12)
+def draw_panel(screen, rect, border=(90, 90, 160), fill=(18, 18, 40)):
+    pygame.draw.rect(screen, fill, rect, border_radius=12)
     pygame.draw.rect(screen, border, rect, 2, border_radius=12)
 
 
@@ -111,5 +116,5 @@ class MissionPanel:
                                       f" (уровень {LEVELS_PER_WORLD}).", 17, (200, 200, 200),
                               (x, y + 298), self.width)
         meteors = "очень много" if world["meteors"] >= 2 else "много" if world["meteors"] >= 1 else "мало"
-        draw_text(screen, f"Метеоритов: {meteors}. Следующий мир открывается после победы над боссом.",
-                  17, (200, 200, 200), (x, bottom))
+        draw_text(screen, f"Метеоритов: {meteors}. Особенность: {world.get('hazard_desc', '')}",
+                  16, (165, 220, 255), (x, bottom + 2))

@@ -30,19 +30,32 @@ class Meteor:
         self.dead = False
 
     @classmethod
+    def from_top(cls, hp_scale, speed_mult=1.0, big=None):
+        """Метеорит, влетающий сверху."""
+        if big is None:
+            big = 1 if random.random() < 0.6 else 0
+        vy = random.uniform(1.4, 2.9) * speed_mult
+        x, y = random.uniform(40, SCREEN_WIDTH - 40), -40
+        vx = random.uniform(-1.6, 1.6)
+        return cls(big, x, y, vx, vy, hp_scale)
+
+    @classmethod
+    def from_side(cls, side, y, big, hp_scale, speed_mult=1.0):
+        """Метеорит, влетающий сбоку (side=0 слева, side=1 справа)."""
+        x = -40 if side == 0 else SCREEN_WIDTH + 40
+        vx = random.uniform(2.2, 3.8) * speed_mult * (1 if side == 0 else -1)
+        vy = random.uniform(1.1, 2.2) * speed_mult
+        return cls(big, x, y, vx, vy, hp_scale)
+
+    @classmethod
     def random_spawn(cls, hp_scale, speed_mult=1.0):
         """Большой или малый метеорит, влетающий сверху или сбоку."""
-        big = 1 if random.random() < 0.6 else 0
-        vy = random.uniform(1.2, 2.6) * speed_mult
         if random.random() < 0.7:
-            x, y = random.uniform(40, SCREEN_WIDTH - 40), -40
-            vx = random.uniform(-1.6, 1.6)
-        else:
-            from_left = random.random() < 0.5
-            x = -40 if from_left else SCREEN_WIDTH + 40
-            y = random.uniform(60, SCREEN_HEIGHT * 0.4)
-            vx = random.uniform(1.5, 3.0) * (1 if from_left else -1)
-        return cls(big, x, y, vx, vy, hp_scale)
+            return cls.from_top(hp_scale, speed_mult)
+        side = 0 if random.random() < 0.5 else 1
+        y = random.uniform(70, SCREEN_HEIGHT * 0.48)
+        big = 1 if random.random() < 0.6 else 0
+        return cls.from_side(side, y, big, hp_scale, speed_mult)
 
     def update(self):
         if self.flash:

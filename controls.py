@@ -3,7 +3,7 @@ import pygame
 from settings import WEAPONS, AMMO, WEAPON_ORDER, AMMO_ORDER
 
 # Схемы управления (выбираются в «Настройках»).
-# Клавиши E / Q / 1–4 одинаковы во всех схемах.
+# Клавиши E / Q / 1–4 / Shift (рывок) / F (ульта) работают во всех схемах.
 CONTROL_SCHEMES = {
     "both": dict(name="Стрелки и WASD", fire_name="Пробел",
                  left=[pygame.K_LEFT, pygame.K_a], right=[pygame.K_RIGHT, pygame.K_d],
@@ -17,15 +17,17 @@ CONTROL_SCHEMES = {
                  left=[pygame.K_a], right=[pygame.K_d],
                  up=[pygame.K_w], down=[pygame.K_s],
                  fire=[pygame.K_SPACE], mouse=False),
-    "wasd_mouse": dict(name="WASD + мышь", fire_name="левая кнопка мыши или Пробел",
+    "wasd_mouse": dict(name="WASD + мышь", fire_name="ЛКМ или Пробел (ПКМ — рывок)",
                        left=[pygame.K_a], right=[pygame.K_d],
                        up=[pygame.K_w], down=[pygame.K_s],
                        fire=[pygame.K_SPACE], mouse=True),
 }
 CONTROL_ORDER = ["both", "arrows", "wasd", "wasd_mouse"]
 WEAPON_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4]
+DASH_KEYS = [pygame.K_LSHIFT, pygame.K_RSHIFT]
+ULT_KEYS = [pygame.K_f, pygame.K_TAB]
 
-NO_INPUT = {"l": 0, "r": 0, "u": 0, "d": 0, "f": 0}
+NO_INPUT = {"l": 0, "r": 0, "u": 0, "d": 0, "f": 0, "sh": 0, "ul": 0}
 
 
 def _next_owned(current, owned, order):
@@ -39,7 +41,7 @@ class LocalControls:
     """Управление игрока на этом компьютере.
 
     Нажатия передаются в игровой мир словарем
-    {"l","r","u","d","f": 0/1, "w": оружие, "a": снаряды}.
+    {"l","r","u","d","f","sh","ul": 0/1, "w": оружие, "a": снаряды}.
     Выбранные оружие и снаряды сразу запоминаются в профиле.
     """
 
@@ -68,18 +70,24 @@ class LocalControls:
     def read(self):
         keys = pygame.key.get_pressed()
         scheme = self.scheme
+        mouse_buttons = pygame.mouse.get_pressed() if scheme["mouse"] else (False, False, False)
 
         def held(names):
             return int(any(keys[k] for k in scheme[names]))
 
-        fire = held("fire") or (scheme["mouse"] and pygame.mouse.get_pressed()[0])
+        fire = held("fire") or mouse_buttons[0]
+        dash = any(keys[k] for k in DASH_KEYS) or mouse_buttons[2]
+        ult = any(keys[k] for k in ULT_KEYS) or mouse_buttons[1]
         return {
             "l": held("left"), "r": held("right"), "u": held("up"), "d": held("down"),
             "f": int(fire or self.profile.autofire),
+            "sh": int(dash),
+            "ul": int(ult),
             "w": self.profile.weapon, "a": self.profile.ammo,
         }
 
     def hint(self):
         """Подсказка для HUD."""
         return (f"E: {WEAPONS[self.profile.weapon]['name']}   "
-                f"Q: {AMMO[self.profile.ammo]['name']}")
+                f"Q: {AMMO[self.profile.ammo]['name']}   "
+                f"Shift: рывок   F: ульта")

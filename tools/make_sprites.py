@@ -538,6 +538,35 @@ def overlord():
     return s.save("boss_overlord.png")
 
 
+def ufo():
+    """Золотой курьер (бонусное НЛО): сверкающая тарелка с куполом."""
+    s = Sprite(56, 28)
+    gold = (245, 200, 50)
+    s.ellipse(dark(gold, 0.2), 0.5, 0.58, 0.46, 0.24)
+    s.ellipse(gold, 0.5, 0.50, 0.44, 0.20)
+    s.ellipse((110, 240, 255), 0.5, 0.34, 0.22, 0.22)
+    s.ellipse((230, 255, 255), 0.44, 0.28, 0.06, 0.06, outline=False)
+    for x in (0.20, 0.38, 0.62, 0.80):
+        s.glow((255, 255, 160), x, 0.56, 3)
+    return s.save("alien_ufo.png")
+
+
+def crate_variants():
+    """Два вида контейнеров: зеленый (бонус) и фиолетовый (риск/джекпот)."""
+    for name, body, rim, glow_col in [
+        ("crate_good.png", (45, 180, 95), (140, 255, 170), (120, 255, 160)),
+        ("crate_risk.png", (155, 55, 200), (240, 140, 255), (255, 100, 230)),
+    ]:
+        s = Sprite(32, 32)
+        s.poly(body, [(0.12, 0.12), (0.88, 0.12), (0.88, 0.88), (0.12, 0.88)])
+        s.line(rim, (0.12, 0.12), (0.88, 0.12), 1.4)
+        s.line(rim, (0.12, 0.88), (0.88, 0.88), 1.4)
+        s.line(rim, (0.12, 0.12), (0.12, 0.88), 1.4)
+        s.line(rim, (0.88, 0.12), (0.88, 0.88), 1.4)
+        s.glow(glow_col, 0.5, 0.5, 6)
+        s.save(name)
+
+
 # ---------------------------------------------------------------- оружие и снаряды
 # mount_* — ствол, который ставится на корабль; weapon_* — картинка для магазина.
 
@@ -595,11 +624,11 @@ def ammo_icons():
 
 
 SPRITES = [wanderer, interceptor, assault, fortress, phantom,
-           scout, soldier, kamikaze, tank, bomber, sniper, splitter, mini, tie, dagger, twin,
+           scout, soldier, kamikaze, tank, bomber, sniper, splitter, mini, tie, dagger, twin, ufo,
            mothership, cruiser, guardian, dreadnought, hive, battle_station, frost, flagship,
            overlord, emperor,
            lambda: meteor(72, "meteor_big.png", 7), lambda: meteor(38, "meteor_small.png", 3),
-           wreck_hull, wreck_wing, crate, weapons, ammo_icons]
+           wreck_hull, wreck_wing, crate, crate_variants, weapons, ammo_icons]
 
 
 def main():

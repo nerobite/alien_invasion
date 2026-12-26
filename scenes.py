@@ -2,16 +2,19 @@ import math
 
 import pygame
 
+from achievements import AchievementTracker
 from button import Button, TextInput
 from controls import LocalControls, CONTROL_SCHEMES, CONTROL_ORDER, NO_INPUT
 from network import HostServer, HostFinder, ClientConnector, local_ips
 from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, NET_PORT, PROTOCOL_VERSION, FPS,
-                      PLAYER_COLORS, WORLDS, DIFFICULTIES, LEVELS_PER_WORLD, SHIPS,
-                      WEAPONS, AMMO, compute_stats, world_of_level)
+                      PLAYER_COLORS, WORLDS, DIFFICULTIES, LEVELS_PER_WORLD, SHIPS, ACHIEVEMENTS,
+                      WEAPONS, AMMO, RUN_PERKS, compute_stats, world_of_level)
 from shop import ShopScene
-from ui import CENTER_X, MissionPanel, dim_screen, draw_panel, draw_coins
+from ui import CENTER_X, MissionPanel, dim_screen, draw_panel, draw_coins, draw_wrapped
 from utils import draw_text
 from world import GameWorld
+
+PERK_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3]
 
 
 class Scene:
@@ -56,17 +59,25 @@ class MenuScene(Scene):
         self.buttons = [Button((CENTER_X - 180, 250 + i * 64, 360, 52), text, 27, color)
                         for i, (text, color) in enumerate(labels)]
 
+    def on_resume(self):
+        pygame.mouse.set_visible(True)
+
     def handle_event(self, event):
         play, shop, host, join, options, leave = self.buttons
         if play.clicked(event) or key_pressed(event, pygame.K_RETURN):
+            self.app.sound.play("click")
             self.app.switch(BriefingScene(self.app))
         elif shop.clicked(event):
-            self.app.switch(ShopScene(self.app, MenuScene(self.app)))
+            self.app.sound.play("click")
+            self.app.switch(ShopScene(self.app, self), close=False)
         elif host.clicked(event):
+            self.app.sound.play("click")
             self.app.switch(LobbyScene(self.app))
         elif join.clicked(event):
+            self.app.sound.play("click")
             self.app.switch(JoinScene(self.app))
         elif options.clicked(event):
+            self.app.sound.play("click")
             self.app.switch(SettingsScene(self.app))
         elif leave.clicked(event):
             self.app.quit()
@@ -76,11 +87,11 @@ class MenuScene(Scene):
         renderer = self.app.renderer
         t = pygame.time.get_ticks() / 1000
         # Декоративный строй пришельцев
-        kinds = ("scout", "soldier", "sniper", "kamikaze", "tank", "bomber", "splitter")
+        kinds = ("scout", "soldier", "sniper", "kamikaze", "tank", "bomber", "ufo")
         for i, kind in enumerate(kinds):
             image = renderer.alien_images[kind]
             x = CENTER_X - 300 + i * 100
-            y = 195 + 6 * math.sin(t * 2 + i)
+            y = 195 + 7 * math.sin(t * 2.2 + i)
             screen.blit(image, image.get_rect(center=(x, y)))
 
         draw_text(screen, "ALIEN INVASION", 84, (40, 40, 90), (CENTER_X + 4, 104), "center", True)
@@ -89,62 +100,95 @@ class MenuScene(Scene):
             button.draw(screen)
 
         profile = self.app.profile
+        self.app.sound.set_track("main")
+        done = [key for key in ACHIEVEMENTS if key in profile.achievements]
+        panel = pygame.Rect(24, 250, 370, 56 + 40 * len(ACHIEVEMENTS))
+        draw_panel(screen, panel)
+        draw_text(screen, f"Достижения {len(done)}/{len(ACHIEVEMENTS)}", 22, (255, 215, 60),
+                  (panel.x + 16, panel.y + 12), bold=True)
+        for i, (key, (title, desc, reward)) in enumerate(ACHIEVEMENTS.items()):
+            y = panel.y + 48 + i * 40
+            color = (120, 255, 160) if key in done else (150, 155, 185)
+            draw_text(screen, ("[x] " if key in done else "[  ] ") + title, 17, color, (panel.x + 16, y), bold=True)
+            draw_text(screen, f"{desc} · +{reward}", 13, (150, 155, 185), (panel.x + 34, y + 20))
         draw_coins(screen, profile.coins, (SCREEN_WIDTH - 24, 20))
         draw_text(screen, f"Рекорд: {profile.best_score:,}".replace(",", " "), 24,
                   (200, 200, 200), (24, 22), bold=True)
         if self.message:
             draw_text(screen, self.message, 24, (255, 140, 120), (CENTER_X, 650), "center")
         scheme = CONTROL_SCHEMES.get(profile.controls, CONTROL_SCHEMES["both"])
-        draw_text(screen, f"Полет: {scheme['name']}   Огонь: {scheme['fire_name']}   E — оружие   "
-                          f"Q — снаряды   ESC — пауза   F11 — окно",
-                  17, (140, 140, 170), (CENTER_X, SCREEN_HEIGHT - 22), "center")
+        draw_text(screen, f"Полет: {scheme['name']}   Огонь: {scheme['fire_name']}   "
+                          f"Shift — рывок   F — ульта   E/Q — оружие/снаряды",
+                  16, (150, 155, 185), (CENTER_X, SCREEN_HEIGHT - 22), "center")
 
 
 # =================================================================== настройки
 class SettingsScene(Scene):
-    """Выбор схемы управления и автоогня."""
+    """Выбор схемы управления, автоогня, звуков и музыки."""
 
     def __init__(self, app):
         super().__init__(app)
         pygame.mouse.set_visible(True)
-        self.scheme_buttons = [Button((CENTER_X - 300, 170 + i * 66, 600, 54),
-                                      CONTROL_SCHEMES[key]["name"], 24, (50, 70, 120))
+        self.scheme_buttons = [Button((CENTER_X - 300, 150 + i * 58, 600, 48),
+                                      CONTROL_SCHEMES[key]["name"], 22, (50, 70, 120))
                                for i, key in enumerate(CONTROL_ORDER)]
-        self.autofire_button = Button((CENTER_X - 300, 450, 600, 54), "", 24, (60, 90, 60))
-        self.back_button = Button((CENTER_X - 100, SCREEN_HEIGHT - 80, 200, 50), "Назад", 26, (150, 50, 50))
+        self.autofire_button = Button((CENTER_X - 300, 392, 600, 48), "", 22, (60, 90, 60))
+        self.sfx_button = Button((CENTER_X - 300, 452, 290, 48), "", 22, (50, 100, 120))
+        self.music_button = Button((CENTER_X + 10, 452, 290, 48), "", 22, (50, 100, 120))
+        self.back_button = Button((CENTER_X - 100, SCREEN_HEIGHT - 76, 200, 48), "Назад", 25, (150, 50, 50))
 
     def handle_event(self, event):
         profile = self.app.profile
         if self.back_button.clicked(event) or key_pressed(event, pygame.K_ESCAPE):
+            self.app.sound.play("click")
             profile.save()
             self.app.switch(MenuScene(self.app))
         for key, button in zip(CONTROL_ORDER, self.scheme_buttons):
             if button.clicked(event):
                 profile.controls = key
+                self.app.sound.play("click")
         if self.autofire_button.clicked(event):
             profile.autofire = not profile.autofire
+            self.app.sound.play("click")
+        if self.sfx_button.clicked(event):
+            profile.sfx_enabled = not profile.sfx_enabled
+            self.app.sound.set_sfx(profile.sfx_enabled)
+            self.app.sound.play("click")
+        if self.music_button.clicked(event):
+            profile.music_enabled = not profile.music_enabled
+            self.app.sound.set_music(profile.music_enabled)
+            self.app.sound.play("click")
 
     def draw(self, screen):
         self.draw_backdrop(screen)
-        draw_panel(screen, pygame.Rect(CENTER_X - 340, 60, 680, 600))
-        draw_text(screen, "НАСТРОЙКИ", 44, (120, 200, 255), (CENTER_X, 100), "center", True)
-        draw_text(screen, "Схема управления", 22, (200, 200, 255), (CENTER_X - 300, 140), bold=True)
+        draw_panel(screen, pygame.Rect(CENTER_X - 340, 50, 680, 615))
+        draw_text(screen, "НАСТРОЙКИ", 42, (120, 200, 255), (CENTER_X, 88), "center", True)
+        draw_text(screen, "Схема управления", 20, (200, 200, 255), (CENTER_X - 300, 122), bold=True)
         profile = self.app.profile
         for key, button in zip(CONTROL_ORDER, self.scheme_buttons):
             scheme = CONTROL_SCHEMES[key]
             button.text = f"{scheme['name']}  ·  огонь: {scheme['fire_name']}"
-            button.size = 20
+            button.size = 19
             button.draw(screen)
             if key == profile.controls:
                 pygame.draw.rect(screen, (255, 215, 60), button.rect, 3, border_radius=8)
         self.autofire_button.text = f"Автоогонь: {'ВКЛ' if profile.autofire else 'ВЫКЛ'}"
         self.autofire_button.color = (40, 150, 70) if profile.autofire else (90, 70, 70)
         self.autofire_button.draw(screen)
-        hints = ["E — следующее оружие,  1–4 — оружие по номеру",
-                 "Q — следующий тип снарядов",
-                 "ESC или P — пауза,  F11 — окно / полный экран"]
+
+        self.sfx_button.text = f"Звуки: {'ВКЛ' if profile.sfx_enabled else 'ВЫКЛ'}"
+        self.sfx_button.color = (40, 140, 90) if profile.sfx_enabled else (90, 70, 70)
+        self.sfx_button.draw(screen)
+
+        self.music_button.text = f"Музыка: {'ВКЛ' if profile.music_enabled else 'ВЫКЛ'}"
+        self.music_button.color = (40, 120, 160) if profile.music_enabled else (90, 70, 70)
+        self.music_button.draw(screen)
+
+        hints = ["Shift (или ПКМ) — рывок с неуязвимостью",
+                 "F (или Tab) — ульта корабля при 100% заряда",
+                 "E / 1–4 — оружие,  Q — снаряды,  ESC / P — пауза,  F11 — окно"]
         for i, text in enumerate(hints):
-            draw_text(screen, text, 19, (200, 200, 200), (CENTER_X - 300, 525 + i * 26))
+            draw_text(screen, text, 17, (195, 200, 215), (CENTER_X - 300, 520 + i * 24))
         self.back_button.draw(screen)
 
 
@@ -162,14 +206,18 @@ class BriefingScene(Scene):
 
     def handle_event(self, event):
         if self.back_button.clicked(event) or key_pressed(event, pygame.K_ESCAPE):
+            self.app.sound.play("click")
             self.app.switch(MenuScene(self.app))
         elif self.shop_button.clicked(event):
+            self.app.sound.play("click")
             self.app.switch(ShopScene(self.app, self), close=False)
         elif self.start_button.clicked(event) or key_pressed(event, pygame.K_RETURN):
+            self.app.sound.play("click")
             self.app.profile.save()
+            self.app.starfield.trigger_warp(0.9)
             self.app.switch(GameScene(self.app))
-        else:
-            self.panel.handle_event(event)
+        elif self.panel.handle_event(event):
+            self.app.sound.play("click")
 
     def on_resume(self):
         pygame.mouse.set_visible(True)
@@ -189,21 +237,24 @@ class BriefingScene(Scene):
 
 
 def draw_loadout(screen, app, x, y):
-    """Карточка текущего корабля: картинка, оружие, снаряды и характеристики."""
+    """Карточка текущего корабля: картинка, оружие, снаряды, ульта и характеристики."""
     profile = app.profile
     stats = compute_stats(profile.loadout())
+    ship_info = SHIPS[profile.ship]
     image = app.renderer.armed_ship(profile.ship, profile.weapon, stats["guns"])
     big = pygame.transform.smoothscale(image, (image.get_width() * 2, image.get_height() * 2))
-    screen.blit(big, big.get_rect(center=(x + 80, y + 80)))
-    draw_text(screen, SHIPS[profile.ship]["name"], 28, (255, 255, 255), (x + 180, y + 10), bold=True)
-    draw_text(screen, f"Оружие: {WEAPONS[profile.weapon]['name']}", 20, (170, 220, 255), (x + 180, y + 50))
-    draw_text(screen, f"Снаряды: {AMMO[profile.ammo]['name']}", 20, (170, 220, 255), (x + 180, y + 76))
+    screen.blit(big, big.get_rect(center=(x + 80, y + 76)))
+    draw_text(screen, ship_info["name"], 28, (255, 255, 255), (x + 180, y + 8), bold=True)
+    draw_text(screen, f"Оружие: {WEAPONS[profile.weapon]['name']}", 19, (170, 220, 255), (x + 180, y + 46))
+    draw_text(screen, f"Снаряды: {AMMO[profile.ammo]['name']}", 19, (170, 220, 255), (x + 180, y + 70))
+    draw_text(screen, f"Ульта: {ship_info['ult_name']}", 17, (255, 220, 80), (x + 180, y + 98), bold=True)
+    draw_wrapped(screen, ship_info["ult_desc"], 15, (215, 200, 155), (x + 180, y + 120), 250)
     lines = [f"Здоровье: {stats['max_hp']}", f"Броня: {round(stats['armor'] * 100)}%",
              f"Кораблей: {stats['lives']}", f"Стволов: {stats['guns']}",
              f"Скорость: {stats['speed']:.1f}", f"Урон в секунду ≈ {stats['dps']:.1f}"]
     for i, text in enumerate(lines):
-        draw_text(screen, text, 19, (220, 220, 220), (x + 10 + (i % 2) * 210, y + 180 + (i // 2) * 30))
-    draw_coins(screen, profile.coins, (x + 400, y + 290), 28)
+        draw_text(screen, text, 19, (220, 220, 220), (x + 10 + (i % 2) * 210, y + 190 + (i // 2) * 30))
+    draw_coins(screen, profile.coins, (x + 400, y + 305), 28)
 
 
 # ======================================================================= игра
@@ -220,6 +271,39 @@ def next_level_text(level):
     return text
 
 
+def _perk_card_rects(count):
+    w, h, gap = 290, 230, 24
+    total = count * w + (count - 1) * gap
+    start_x = CENTER_X - total // 2
+    return [pygame.Rect(start_x + i * (w + gap), 240, w, h) for i in range(count)]
+
+
+def draw_perk_choice(screen, choices):
+    """Экран выбора 1 из 3 roguelite-перков на забег."""
+    dim_screen(screen, 165)
+    draw_text(screen, "ВЫБЕРИТЕ УСИЛЕНИЕ НА ЗАБЕГ", 42, (255, 225, 80), (CENTER_X, 155), "center", True)
+    draw_text(screen, "Нажмите на карточку или клавиши 1, 2, 3", 20, (195, 205, 230), (CENTER_X, 200), "center")
+    mouse = pygame.mouse.get_pos()
+    rects = _perk_card_rects(len(choices))
+    for i, (pid, rect) in enumerate(zip(choices, rects)):
+        info = RUN_PERKS[pid]
+        col = info["color"]
+        hovered = rect.collidepoint(mouse)
+        fill = (34, 38, 72) if hovered else (20, 22, 46)
+        draw_panel(screen, rect, col if hovered else (90, 95, 160), fill=fill)
+        if hovered:
+            pygame.draw.rect(screen, col, rect, 3, border_radius=12)
+        draw_text(screen, f"[{i + 1}]", 20, col, (rect.centerx, rect.y + 24), "center", True)
+        draw_text(screen, info["name"], 24, (255, 255, 255), (rect.centerx, rect.y + 62), "center", True)
+        draw_wrapped(screen, info["desc"], 18, (205, 220, 240), (rect.x + 20, rect.y + 102), rect.width - 40)
+        draw_text(screen, "Выбрать", 20, col if hovered else (160, 170, 200),
+                  (rect.centerx, rect.bottom - 26), "center", True)
+    return rects
+
+
+RANK_COLORS = {"S": (255, 215, 60), "A": (120, 255, 160), "B": (170, 190, 220)}
+
+
 def draw_intermission(screen, snap, local_index, buttons, status=""):
     """Перерыв между уровнями: итоги и кнопки (магазин, дальше)."""
     dim_screen(screen, 140)
@@ -233,6 +317,10 @@ def draw_intermission(screen, snap, local_index, buttons, status=""):
         draw_text(screen, f"{name}: очки {p[7]:,}".replace(",", " "), 22, PLAYER_COLORS[i],
                   (rect.x + 40, y), bold=True)
         draw_coins(screen, p[8], (rect.right - 40, y), 24)
+        ranks = snap.get("rk") or []
+        if i < len(ranks) and ranks[i] in RANK_COLORS:
+            draw_text(screen, f"Оценка: {ranks[i]}", 24, RANK_COLORS[ranks[i]],
+                      (rect.x + 350, y - 1), bold=True)
     draw_text(screen, "Магазин доступен только сейчас — между уровнями", 18, (180, 180, 200),
               (CENTER_X, 380), "center")
     if status:
@@ -313,6 +401,7 @@ class GameScene(Scene):
         self.message_timer = 0
         self.frame = 0
         self.app.renderer.reset_effects()
+        self.tracker = AchievementTracker(profile)
         self.snap = self.world.snapshot()
         pygame.mouse.set_visible(False)
 
@@ -328,25 +417,53 @@ class GameScene(Scene):
     def _can_continue(self):
         return not self.guest_present or self.guest_ready
 
+    def _handle_perk_event(self, event, choices):
+        rects = _perk_card_rects(len(choices))
+        chosen = None
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for pid, rect in zip(choices, rects):
+                if rect.collidepoint(event.pos):
+                    chosen = pid
+                    break
+        elif event.type == pygame.KEYDOWN and event.key in PERK_KEYS:
+            idx = PERK_KEYS.index(event.key)
+            if idx < len(choices):
+                chosen = choices[idx]
+        if chosen and self.world.choose_perk(0, chosen):
+            self.app.sound.play("pickup_good")
+            return True
+        return False
+
     def handle_event(self, event):
         world = self.world
         if world.game_over:
             again, menu = self.over_buttons
             if again.clicked(event) or key_pressed(event, pygame.K_RETURN):
+                self.app.sound.play("click")
                 self.new_game()
             elif menu.clicked(event) or key_pressed(event, pygame.K_ESCAPE):
+                self.app.sound.play("click")
                 self.app.switch(MenuScene(self.app))
             return
         if world.intermission:
+            # Сначала выбор перка, если доступен
+            choices = world.perk_choices.get(0)
+            if choices:
+                self._handle_perk_event(event, choices)
+                return
             shop, go, menu = self.break_buttons
             if shop.clicked(event):
+                self.app.sound.play("click")
                 self._credit_coins()
                 self.app.switch(ShopScene(self.app, self), close=False)
             elif (go.clicked(event) or key_pressed(event, pygame.K_RETURN)) and self._can_continue():
+                self.app.sound.play("click")
                 world.next_level()
                 self.guest_ready = False
+                self.app.starfield.trigger_warp(1.0)
                 pygame.mouse.set_visible(False)
             elif menu.clicked(event):
+                self.app.sound.play("click")
                 self.app.switch(MenuScene(self.app))
             return
         if key_pressed(event, pygame.K_ESCAPE, pygame.K_p):
@@ -372,10 +489,12 @@ class GameScene(Scene):
             world.step([self.controls.read(), self.guest_input])
         self.snap = world.snapshot()
         self.app.renderer.process_events(self.snap["ev"], 0)
+        for title in self.tracker.update(self.snap):
+            self.app.renderer.toast(title)
         if self.networked and self.server.connected:
             self.snap["ps"] = int(self.paused)
             self.snap["gr"] = int(self.guest_ready)
-            # В перерыве картинка не меняется — шлем реже
+            # В перерыве картинка не меняется — шлем реже (но мгновенно при событиях/перках)
             if not world.intermission or self.frame % 10 == 0 or self.snap["ev"]:
                 self.server.send(self.snap)
 
@@ -400,6 +519,9 @@ class GameScene(Scene):
                 self.guest_input = {k: int(message.get(k, 0)) for k in NO_INPUT}
                 self.guest_input["w"] = message.get("w")
                 self.guest_input["a"] = message.get("a")
+            elif kind == "perk" and world.intermission and len(world.players) > 1:
+                if world.choose_perk(1, message.get("id")):
+                    self.server.send(world.snapshot())
             elif kind in ("loadout", "ready") and world.intermission and len(world.players) > 1:
                 # Покупки напарника применяются только в перерыве
                 self.guest_loadout = message.get("loadout", self.guest_loadout)
@@ -440,10 +562,14 @@ class GameScene(Scene):
         if self.world.game_over:
             draw_results(screen, self.snap, 0, self.over_buttons, new_record=self.new_record)
         elif self.world.intermission:
-            status = ""
-            if self.guest_present:
-                status = "Напарник готов!" if self.guest_ready else "Ждем, пока напарник нажмет «Готов»..."
-            draw_intermission(screen, self.snap, 0, self.break_buttons, status)
+            choices = self.world.perk_choices.get(0)
+            if choices:
+                draw_perk_choice(screen, choices)
+            else:
+                status = ""
+                if self.guest_present:
+                    status = "Напарник готов!" if self.guest_ready else "Ждем, пока напарник нажмет «Готов»..."
+                draw_intermission(screen, self.snap, 0, self.break_buttons, status)
         elif self.paused:
             dim_screen(screen)
             draw_text(screen, "ПАУЗА", 64, (255, 255, 255), (CENTER_X, 200), "center", True)
@@ -451,6 +577,7 @@ class GameScene(Scene):
                       (180, 180, 200), (CENTER_X, 255), "center")
             for button in self.pause_buttons:
                 button.draw(screen)
+        self.app.renderer.draw_overlay(screen)
 
     def on_exit(self):
         self._credit_coins()
@@ -491,6 +618,7 @@ class LobbyScene(Scene):
         elif self.start_button.enabled and (self.start_button.clicked(event)
                                             or key_pressed(event, pygame.K_RETURN)):
             self.app.profile.save()
+            self.app.starfield.trigger_warp(0.9)
             server, self.server = self.server, None   # сервер переходит к игре
             self.app.switch(GameScene(self.app, server, self.guest_loadout))
         elif self.panel.handle_event(event):
@@ -528,7 +656,8 @@ class LobbyScene(Scene):
             draw_text(screen, "Напарник выбирает «Подключиться»", 20, (220, 220, 220), (x, 110))
             draw_text(screen, "и находит игру в списке или вводит адрес:", 20, (220, 220, 220), (x, 136))
             for i, ip in enumerate(self.ips[:3]):
-                draw_text(screen, ip, 34 if i == 0 else 20, (255, 255, 255), (x, 175 + i * 30 + (14 if i else 0)), bold=True)
+                draw_text(screen, ip, 34 if i == 0 else 20, (255, 255, 255),
+                          (x, 175 + i * 30 + (14 if i else 0)), bold=True)
             if self.guest_loadout is not None:
                 ship = SHIPS.get(self.guest_loadout.get("ship"), SHIPS["wanderer"])["name"]
                 status, color = "Игрок 2 подключился!", (120, 255, 140)
@@ -637,6 +766,7 @@ class JoinScene(Scene):
                 self.mission = message
             elif kind == "start":
                 conn, self.conn = self.conn, None   # соединение переходит к игре
+                self.app.starfield.trigger_warp(0.9)
                 self.app.switch(ClientGameScene(self.app, conn, message.get("you", 1), messages[i + 1:]))
                 return
             elif kind == "bye":
@@ -700,6 +830,7 @@ class ClientGameScene(Scene):
         self.ready = False
         self.last_level = None
         self.app.renderer.reset_effects()
+        self.tracker = AchievementTracker(self.app.profile, self.index)
         pygame.mouse.set_visible(False)
 
     @property
@@ -709,6 +840,11 @@ class ClientGameScene(Scene):
     @property
     def intermission(self):
         return self.snap is not None and self.snap.get("im")
+
+    def _my_perk_choices(self):
+        if not self.snap:
+            return None
+        return self.snap.get("pkc", {}).get(str(self.index))
 
     def on_resume(self):
         """Возврат из магазина: хост применит покупки к нашему кораблю."""
@@ -721,6 +857,23 @@ class ClientGameScene(Scene):
                 self.app.switch(MenuScene(self.app))
             return
         if self.intermission:
+            choices = self._my_perk_choices()
+            if choices:
+                rects = _perk_card_rects(len(choices))
+                chosen = None
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for pid, rect in zip(choices, rects):
+                        if rect.collidepoint(event.pos):
+                            chosen = pid
+                            break
+                elif event.type == pygame.KEYDOWN and event.key in PERK_KEYS:
+                    idx = PERK_KEYS.index(event.key)
+                    if idx < len(choices):
+                        chosen = choices[idx]
+                if chosen:
+                    self.app.sound.play("pickup_good")
+                    self.conn.send({"t": "perk", "id": chosen})
+                return
             shop, ready, leave = self.break_buttons
             if shop.clicked(event) and not self.ready:
                 self._credit_coins()
@@ -750,6 +903,10 @@ class ClientGameScene(Scene):
             if kind == "s":
                 self.snap = message
                 self.app.renderer.process_events(message["ev"], self.index)
+                if self.tracker.index != self.index:
+                    self.tracker = AchievementTracker(self.app.profile, self.index)
+                for title in self.tracker.update(message):
+                    self.app.renderer.toast(title)
             elif kind == "start":
                 self._credit_coins()
                 self.index = message.get("you", self.index)
@@ -777,6 +934,8 @@ class ClientGameScene(Scene):
 
         if self.snap is not None:
             if self.snap["lvl"] != self.last_level:
+                if self.last_level is not None:
+                    self.app.starfield.trigger_warp(1.0)
                 self.last_level = self.snap["lvl"]
                 self.ready = False
                 self.app.profile.unlock_world(self.snap["w"])
@@ -817,14 +976,19 @@ class ClientGameScene(Scene):
             draw_results(screen, self.snap, self.index, [self.menu_button],
                          note="Хост может начать новую игру — подождите или выйдите в меню")
         elif self.intermission:
-            status = "Вы готовы. Ждем, пока хост начнет уровень..." if self.ready \
-                else "Загляните в магазин и нажмите «Готов!»"
-            draw_intermission(screen, self.snap, self.index, self.break_buttons, status)
+            choices = self._my_perk_choices()
+            if choices:
+                draw_perk_choice(screen, choices)
+            else:
+                status = "Вы готовы. Ждем, пока хост начнет уровень..." if self.ready \
+                    else "Загляните в магазин и нажмите «Готов!»"
+                draw_intermission(screen, self.snap, self.index, self.break_buttons, status)
         elif self.menu_open:
             dim_screen(screen)
             draw_text(screen, "Игра продолжается!", 40, (255, 255, 255), (CENTER_X, 190), "center", True)
             self.resume_button.draw(screen)
             self.leave_button.draw(screen)
+        self.app.renderer.draw_overlay(screen)
 
     def on_exit(self):
         self._credit_coins()
