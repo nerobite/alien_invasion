@@ -6,7 +6,7 @@ import pygame
 from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, ALIEN_TYPES, SHIPS, WEAPONS, AMMO,
                       AMMO_ORDER, METEORS, WRECKS, PICKUPS, WORLDS, DIFFICULTIES,
                       LEVELS_PER_WORLD, FPS, GUN_LAYOUTS, PLAYER_COLORS, PLAYER_NAMES,
-                      RUN_PERKS, combo_tier, SHIP_VIS, ALIEN_VIS)
+                      RUN_PERKS, combo_tier, SHIP_VIS, ALIEN_VIS, PAINTS, TRAILS)
 from utils import resource_path, draw_text, draw_coin, silhouette, get_font
 from fx import Effects, boss_name
 
@@ -164,6 +164,7 @@ class Renderer:
                            for sid, img in self.ship_images.items()}
         self._outlines = {}
         self._armed_ships = {}
+        self._painted = {}
         self._tilted_ships = {}
         self._glows = {}
 
@@ -257,6 +258,45 @@ class Renderer:
         dy = (self.frame // 3) % SCREEN_HEIGHT
         screen.blit(drift, (0, dy - SCREEN_HEIGHT), special_flags=pygame.BLEND_ADD)
         screen.blit(drift, (0, dy), special_flags=pygame.BLEND_ADD)
+
+    def painted(self, image, paint):
+        """Перекрашивает корабль, сохраняя тени и блики."""
+        color = PAINTS.get(paint, PAINTS["stock"])[1]
+        if color is None:
+            return image
+        key = (id(image), paint)
+        out = self._painted.get(key)
+        if out is None:
+            gray = pygame.transform.grayscale(image)
+            gray.fill((45, 45, 45), special_flags=pygame.BLEND_RGB_ADD)
+            gray.fill(color, special_flags=pygame.BLEND_RGB_MULT)
+            out = self._painted[key] = gray
+        return out
+
+    def trail_color(self, trail, step):
+        color = TRAILS.get(trail, TRAILS["none"])[1]
+        if color == "rainbow":
+            hue = pygame.Color(0)
+            hue.hsva = ((step * 23) % 360, 90, 100, 100)
+            return (hue.r, hue.g, hue.b)
+        return color
+
+    def draw_pet(self, screen, x, y, level):
+        gl = self._glow((60, 200, 150), 18)
+        screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
+        wing = int(3 * math.sin(self.frame * 0.4))
+        for side in (-1, 1):
+            pygame.draw.polygon(screen, (90, 200, 170), [(x + side * 8, y - 2), (x + side * (17 + level), y - 9 + wing),
+                                                         (x + side * 14, y + 5)])
+        pygame.draw.circle(screen, (12, 40, 40), (x, y), 11)
+        pygame.draw.circle(screen, (185, 245, 225), (x, y), 10)
+        for side in (-4, 4):
+            pygame.draw.circle(screen, (20, 60, 90), (x + side, y - 1), 3)
+            pygame.draw.circle(screen, (255, 255, 255), (x + side + 1, y - 2), 1)
+        pygame.draw.arc(screen, (20, 60, 90), (x - 4, y, 8, 6), math.pi, 2 * math.pi, 1)
+        if level >= 5:       # корона на последнем уровне
+            pygame.draw.polygon(screen, (255, 215, 60), [(x - 6, y - 9), (x - 6, y - 17), (x - 2, y - 13),
+                                                         (x, y - 18), (x + 2, y - 13), (x + 6, y - 17), (x + 6, y - 9)])
 
     def armed_ship(self, ship, weapon, guns):
         """Корабль с установленным оружием: по стволу на каждую пушку."""
@@ -892,7 +932,17 @@ class Renderer:
             pygame.draw.circle(screen, (230, 255, 240), (dsx, dsy), 3)
 
         # Во время рывка оставляем призрачный след корабля
-        armed = self.tilted_ship(ship, weapon, guns, tilt)
+        paint, trail, name = player[27] if len(player) > 27 else ("stock", "none", "")
+        armed = self.painted(self.tilted_ship(ship, weapon, guns, tilt), paint)
+        if len(player) > 26 and player[26]:
+            px, py, level = player[26]
+            self.draw_pet(screen, px + ox, py + oy, level)
+        tone = self.trail_color(trail, self.frame // 3)
+        if tone and self.frame % 2 == 0:
+            self.particles.append([x + random.uniform(-5, 5), y + half_h, random.uniform(-0.4, 0.4),
+                                   random.uniform(1.5, 3.0), 26, 26, tone, 5 if trail == "stars" else 4])
+        if coop and name:
+            draw_text(screen, name, 13, color, (sx, sy - half_h - 16), "center", True)
         if dash_timer > 0 and self.frame % 2 == 0:
             self.afterimages.append([armed, x, y - 4, 10, 10])
 
@@ -946,8 +996,9 @@ class Renderer:
 
             left = 12 + index * 360
             color = PLAYER_COLORS[index]
-            name = PLAYER_NAMES[index]
-            if len(snap["p"]) > 1 and index == local_index:
+            look = player[27] if len(player) > 27 else None
+            name = (look and look[2]) or PLAYER_NAMES[index]
+            if len(snap["p"]) > 1 and index == local_index and not snap.get("local2"):
                 name += " (вы)"
             if not connected:
                 name += " — отключился"

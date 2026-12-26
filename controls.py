@@ -45,11 +45,14 @@ class LocalControls:
     Выбранные оружие и снаряды сразу запоминаются в профиле.
     """
 
-    def __init__(self, profile):
+    def __init__(self, profile, shared=False):
         self.profile = profile
+        self.shared = shared          # игра вдвоем на одной клавиатуре: я первый
 
     @property
     def scheme(self):
+        if self.shared:
+            return CONTROL_SCHEMES["wasd"]
         return CONTROL_SCHEMES.get(self.profile.controls, CONTROL_SCHEMES["both"])
 
     def handle_event(self, event):
@@ -76,7 +79,8 @@ class LocalControls:
             return int(any(keys[k] for k in scheme[names]))
 
         fire = held("fire") or mouse_buttons[0]
-        dash = any(keys[k] for k in DASH_KEYS) or mouse_buttons[2]
+        dash_keys = [pygame.K_LSHIFT] if self.shared else DASH_KEYS
+        dash = any(keys[k] for k in dash_keys) or mouse_buttons[2]
         ult = any(keys[k] for k in ULT_KEYS) or mouse_buttons[1]
         return {
             "l": held("left"), "r": held("right"), "u": held("up"), "d": held("down"),
@@ -91,3 +95,28 @@ class LocalControls:
         return (f"E: {WEAPONS[self.profile.weapon]['name']}   "
                 f"Q: {AMMO[self.profile.ammo]['name']}   "
                 f"Shift: рывок   F: ульта")
+
+
+class SecondControls:
+    """Второй игрок на той же клавиатуре: стрелки, правый Ctrl — огонь,
+    правый Shift — рывок, «/» — ульта, «.» — смена оружия."""
+
+    def __init__(self, profile):
+        self.profile = profile
+        self.weapon = profile.weapon
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_PERIOD:
+            self.weapon = _next_owned(self.weapon, self.profile.owned_weapons, WEAPON_ORDER)
+
+    def read(self):
+        keys = pygame.key.get_pressed()
+
+        def held(*names):
+            return int(any(keys[k] for k in names))
+
+        return {"l": held(pygame.K_LEFT), "r": held(pygame.K_RIGHT), "u": held(pygame.K_UP),
+                "d": held(pygame.K_DOWN),
+                "f": int(held(pygame.K_RCTRL, pygame.K_KP0, pygame.K_COMMA) or self.profile.autofire),
+                "sh": held(pygame.K_RSHIFT), "ul": held(pygame.K_SLASH, pygame.K_KP1),
+                "w": self.weapon, "a": self.profile.ammo}

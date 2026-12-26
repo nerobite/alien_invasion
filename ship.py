@@ -27,6 +27,11 @@ class PlayerShip:
         self.alive = True
         self.apply_loadout(loadout)
         self.hp = self.max_hp
+        self.pet = int(loadout.get("pet", 0))
+        self.look = list(loadout.get("look", ["stock", "none", ""]))[:3]
+        self.pet_x = self.pet_y = 0.0
+        self.pet_cd = 0
+        self.pet_block = 0
 
         self.effects = {}      # временные эффекты: имя -> кадров осталось
         self.perks = {}        # roguelite-перки на текущий забег: id -> стаков
@@ -173,6 +178,25 @@ class PlayerShip:
             # Радиация медленно разъедает корпус, но не добивает
             self.hp = max(1.0, self.hp - 5 / FPS)
 
+    def _update_pet(self, world, bullets):
+        """Дрон-питомец летит рядом и помогает по мере прокачки."""
+        if not self.pet_y:
+            self.pet_x, self.pet_y = self.x - 60, self.y
+        self.pet_x += (self.x - 62 - self.pet_x) * 0.07
+        self.pet_y += (self.y + 8 * math.sin(self.pet_x * 0.05) - self.pet_y) * 0.07
+        if self.pet_block:
+            self.pet_block -= 1
+        if self.pet >= 5:
+            self.hp = min(self.max_hp, self.hp + 1.0 / FPS)
+        if self.pet_cd:
+            self.pet_cd -= 1
+        elif self.pet >= 2 and world is not None and world.aliens:
+            self.pet_cd = 35 if self.pet >= 4 else 70
+            target = min(world.aliens, key=lambda a: (a.x - self.pet_x) ** 2 + (a.y - self.pet_y) ** 2)
+            angle = math.degrees(math.atan2(target.x - self.pet_x, -(target.y - self.pet_y)))
+            bullets.append(Bullet(self.index, "laser", "standard", self.pet_x, self.pet_y, angle,
+                                  self.damage_mult * 0.8))
+
     def respawn(self):
         """Ставит корабль в стартовую точку у нижнего края экрана."""
         self.x = float(self.spawn_x)
@@ -269,6 +293,8 @@ class PlayerShip:
         self.rect.center = (round(self.x), round(self.y))
 
         new_bullets = []
+        if self.pet:
+            self._update_pet(world, new_bullets)
         # Основная стрельба
         if inp.get("f") and self.cooldown <= 0 and "jam" not in self.effects:
             cooldown = self.temp_cooldown if self.temp_weapon else self.fire_cooldown

@@ -558,7 +558,8 @@ class GameWorld:
         for coin in self.coin_drops:
             coin.update(self.players)
             for player in self.players:
-                if player.alive and player.rect.inflate(16, 16).colliderect(coin.rect):
+                if player.alive and (player.rect.inflate(16, 16).colliderect(coin.rect) or (
+                        player.pet and math.hypot(coin.x - player.pet_x, coin.y - player.pet_y) < 85)):
                     coin.dead = True
                     player.coins += coin.amount
                     player.add_ult(0.8)
@@ -790,6 +791,7 @@ class GameWorld:
         if owner is not None:
             player = self.players[owner]
             player.kills += 1
+            self.events.append(["k", owner, alien.kind])
             player.register_kill(self, 5 if alien.is_boss else 1)
         self._reward(owner, alien)
         if alien.is_boss:
@@ -858,6 +860,12 @@ class GameWorld:
             for player in self.players:
                 if not player.alive:
                     continue
+                if (player.pet >= 3 and not player.pet_block
+                        and player.hitbox.inflate(60, 60).colliderect(bullet.rect)):
+                    player.pet_block = 8 * FPS
+                    self.events.append(["s", round(bullet.x), round(bullet.y), 30])
+                    hit = True
+                    break
                 # Отражающий щит «Эгида» (ульта Крепости) отбивает пули обратно во врагов!
                 if "reflect" in player.effects and player.rect.inflate(18, 18).colliderect(bullet.rect):
                     ang = math.degrees(math.atan2(-bullet.vx, bullet.vy))
@@ -1187,7 +1195,8 @@ class GameWorld:
                    int(p.connected), p.ship, p.ammo, dict(p.effects), p.guns,
                    round(p.tilt, 1), p.dash_timer, p.dash_cd, p.dash_max_cd,
                    round(p.ult_charge, 1), p.combo, p.combo_timer, p.combo_max_timer,
-                   dict(p.perks), [[round(dx), round(dy)] for dx, dy in p.drone_positions()]]
+                   dict(p.perks), [[round(dx), round(dy)] for dx, dy in p.drone_positions()],
+                   [round(p.pet_x), round(p.pet_y), p.pet] if p.pet else None, p.look]
                   for p in self.players],
             "a": aliens_snap,
             "m": [[m.big, m.rect.centerx, m.rect.centery, int(m.angle), int(m.flash > 0)]

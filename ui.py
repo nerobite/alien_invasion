@@ -63,11 +63,9 @@ class MissionPanel:
         self.diff_buttons = [Button((x + i * (bw + 10), y + 34, bw, 44), DIFFICULTIES[d]["name"], 20,
                                     tuple(c // 2 for c in DIFFICULTIES[d]["color"]))
                              for i, d in enumerate(DIFFICULTY_ORDER)]
-        # Миры — два ряда по 5 кнопок
-        ww = (width - 40) // 5
-        self.world_buttons = [Button((x + (i % 5) * (ww + 10), y + 172 + (i // 5) * 46, ww, 40),
-                                     str(i + 1), 20, (40, 70, 120))
-                              for i in range(len(WORLDS))]
+        # Карта галактики: планеты-миры, соединенные маршрутом
+        step = (width - 44) / (len(WORLDS) - 1)
+        self.nodes = [(int(x + 22 + i * step), y + (232 if i % 2 else 190)) for i in range(len(WORLDS))]
 
     @property
     def difficulty(self):
@@ -83,11 +81,31 @@ class MissionPanel:
             if button.clicked(event):
                 self.profile.difficulty = diff
                 return True
-        for i, button in enumerate(self.world_buttons):
-            if button.clicked(event):
-                self.profile.start_world = i
-                return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for i, node in enumerate(self.nodes):
+                if i <= self.profile.unlocked_world and pygame.Vector2(event.pos).distance_to(node) <= 24:
+                    self.profile.start_world = i
+                    return True
         return False
+
+    def _draw_map(self, screen):
+        unlocked = self.profile.unlocked_world
+        for i, (a, b) in enumerate(zip(self.nodes, self.nodes[1:])):
+            pygame.draw.line(screen, (255, 215, 90) if i < unlocked else (70, 72, 100), a, b, 3)
+        hover = pygame.mouse.get_pos()
+        for i, node in enumerate(self.nodes):
+            planet = WORLDS[i]["planet"]
+            opened = i <= unlocked
+            r = 21 if opened and pygame.Vector2(hover).distance_to(node) <= 24 else 18
+            color = planet["color"] if not planet.get("blackhole") else (50, 15, 80)
+            pygame.draw.circle(screen, color if opened else (55, 58, 75), node, r)
+            if opened:
+                pygame.draw.circle(screen, planet["accent"], (node[0] - 6, node[1] - 6), 5)
+                if planet.get("ring"):
+                    pygame.draw.ellipse(screen, planet["accent"], (node[0] - 28, node[1] - 7, 56, 14), 2)
+            draw_text(screen, str(i + 1) if opened else "?", 18, (255, 255, 255), node, "center", True)
+            if i == self.world:
+                pygame.draw.circle(screen, (255, 215, 60), node, r + 6, 3)
 
     def draw(self, screen):
         x, y = self.x, self.y
@@ -101,13 +119,8 @@ class MissionPanel:
                           f"скорость x{d['speed']:g}", 17, (200, 200, 200), (x, y + 86))
         draw_text(screen, f"Монеты x{d['coins']:g}", 20, (255, 215, 60), (x, y + 108), bold=True)
 
-        draw_text(screen, "Стартовый мир", 22, (200, 200, 255), (x, y + 142), bold=True)
-        for i, button in enumerate(self.world_buttons):
-            button.enabled = i <= self.profile.unlocked_world
-            button.text = f"Мир {i + 1}" if button.enabled else "Закрыт"
-            button.draw(screen)
-            if i == self.world:
-                pygame.draw.rect(screen, (255, 215, 60), button.rect, 3, border_radius=8)
+        draw_text(screen, "Карта галактики", 22, (200, 200, 255), (x, y + 136), bold=True)
+        self._draw_map(screen)
         world = WORLDS[self.world]
         enemies = ", ".join(ALIEN_TYPES[k]["name"].lower() for k in world["enemies"])
         draw_text(screen, f"Мир {self.world + 1}: {world['name']}", 22, (255, 255, 255),
