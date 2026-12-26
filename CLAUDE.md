@@ -4,7 +4,7 @@
 
 Запуск: `python alien_invasion.py` (полный экран) или `python alien_invasion.py --window` (в окне; удобно запустить две копии на одном ПК и проверить сеть через `127.0.0.1`).
 Сборка exe: `pyinstaller alien_invasion.spec` (папки `build/` и `dist/` в репозитории — старая сборка).
-Перерисовать спрайты: `python tools/make_sprites.py` (пишет PNG в `images/`).
+Перерисовать спрайты: `python tools/make_sprites.py` (пишет PNG в `images/`; корабли, враги и оружие — `tools/hd_art.py`, картинки крупнее хитбоксов в `SHIP_VIS` / `ALIEN_VIS` раз).
 
 ## Главная идея архитектуры
 
@@ -38,7 +38,7 @@
 | `network.py` | `Connection`, `HostServer`, `HostFinder`, `ClientConnector`, `local_ips()` |
 | `player_profile.py` | `Profile` → `save.json` рядом с игрой |
 | `fx.py` | `Effects`: осколки, дым, искры, атмосфера миров, заставка босса, виньетки, отрисовка транспорта и таймера цели |
-| `sound.py` | `SoundManager`: процедурные звуки и музыкальные треки `main` / `battle` / `boss` / `frenzy` |
+| `sound.py` | `SoundManager`: процедурные звуки и музыкальные треки `main` / `battle` / `boss` (клавиша M — выключить) |
 | `achievements.py` | `AchievementTracker`: достижения по снимку мира (работает и у клиента) |
 | `star.py` | `Starfield` — тусклые звезды поверх фона мира |
 | `utils.py` | `resource_path`, `data_path`, `get_font`, `draw_text`, `draw_coin`, `silhouette` |

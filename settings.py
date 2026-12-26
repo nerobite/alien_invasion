@@ -30,6 +30,10 @@ COMBO_TIERS = [
     (35, 5, (255, 95, 70)),
 ]
 
+# Спрайты крупнее игрового прямоугольника (только картинка, хитбоксы те же)
+SHIP_VIS = 1.25
+ALIEN_VIS = 1.15
+
 # Расположение стволов: (смещение по x, угол отклонения в градусах)
 GUN_LAYOUTS = {
     1: [(0, 0)],
@@ -392,7 +396,7 @@ WEAPONS = {
                   pierce=0, splash=0, homing=False),
     "plasma": dict(name="Плазма", desc="Мощные сгустки, пробивают 2 цели",
                    price=800, damage=3.2, cooldown=30, speed=8,
-                   color=(190, 110, 255), size=(14, 14),
+                   color=(90, 170, 255), size=(14, 14),
                    pierce=2, splash=0, homing=False),
     "rockets": dict(name="Ракеты", desc="Самонаведение и урон по площади",
                     price=1500, damage=2.6, cooldown=34, speed=6,

@@ -6,7 +6,7 @@ import pygame
 from settings import (SCREEN_WIDTH, SCREEN_HEIGHT, ALIEN_TYPES, SHIPS, WEAPONS, AMMO,
                       AMMO_ORDER, METEORS, WRECKS, PICKUPS, WORLDS, DIFFICULTIES,
                       LEVELS_PER_WORLD, FPS, GUN_LAYOUTS, PLAYER_COLORS, PLAYER_NAMES,
-                      RUN_PERKS, combo_tier)
+                      RUN_PERKS, combo_tier, SHIP_VIS, ALIEN_VIS)
 from utils import resource_path, draw_text, draw_coin, silhouette, get_font
 from fx import Effects, boss_name
 
@@ -23,6 +23,26 @@ def load_image(name, size):
     if image.get_size() != tuple(size):
         image = pygame.transform.smoothscale(image, size)
     return image
+
+
+def _vis(size, k):
+    return (round(size[0] * k), round(size[1] * k))
+
+
+def _shade(image):
+    """Объем для крупных спрайтов: светлый верх, темный низ и обводка."""
+    w, h = image.get_size()
+    grad = pygame.Surface((1, 3), pygame.SRCALPHA)
+    for y, v in enumerate((255, 215, 150)):
+        grad.set_at((0, y), (v, v, v, 255))
+    body = image.copy()
+    body.blit(pygame.transform.smoothscale(grad, (w, h)), (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    edge = silhouette(image, (10, 12, 26))
+    for d in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+        out.blit(edge, d)
+    out.blit(body, (0, 0))
+    return out
 
 
 def _draw_planet(surface, planet):
@@ -138,7 +158,7 @@ class Renderer:
 
     def __init__(self, sound=None):
         self.sound = sound
-        self.ship_images = {sid: load_image(info["image"], info["size"])
+        self.ship_images = {sid: load_image(info["image"], _vis(info["size"], SHIP_VIS))
                             for sid, info in SHIPS.items()}
         self.life_icons = {sid: pygame.transform.smoothscale(img, (14, 18))
                            for sid, img in self.ship_images.items()}
@@ -148,7 +168,7 @@ class Renderer:
         self._glows = {}
 
         # Стволы на корабле, картинки оружия и снарядов для магазина
-        self.mounts = {w: load_image(f"mount_{w}.png", (10, 20)) for w in WEAPONS}
+        self.mounts = {w: load_image(f"mount_{w}.png", (round(10 * SHIP_VIS) + 1, round(20 * SHIP_VIS))) for w in WEAPONS}
         self.weapon_icons = {w: load_image(f"weapon_{w}.png", (128, 72)) for w in WEAPONS}
         self.ammo_icons = {a: load_image(f"ammo_{a}.png", (66, 66)) for a in AMMO}
 
@@ -160,7 +180,10 @@ class Renderer:
         self.fx = Effects()
         self._toasts = []
         for kind, info in ALIEN_TYPES.items():
-            image = load_image(info["image"], info["size"])
+            if info.get("boss") or kind == "carrier":
+                image = _shade(load_image(info["image"], info["size"]))
+            else:
+                image = load_image(info["image"], _vis(info["size"], ALIEN_VIS))
             self.alien_images[kind] = image
             self.alien_flash[kind] = silhouette(image)
             rim = silhouette(image, (235, 240, 255))
@@ -245,7 +268,7 @@ class Renderer:
             surface = pygame.Surface((w + 2 * pad, h + pad), pygame.SRCALPHA)
             surface.blit(base, (pad, pad))
             for offset, angle in GUN_LAYOUTS[guns]:
-                x = pad + w / 2 + max(-(w / 2 - 2), min(w / 2 - 2, offset))
+                x = pad + w / 2 + max(-(w / 2 - 2), min(w / 2 - 2, offset * SHIP_VIS))
                 mount = pygame.transform.rotate(self.mounts[weapon], -angle)
                 surface.blit(mount, mount.get_rect(center=(x, pad + h * 0.24)))
             self._armed_ships[key] = surface
@@ -519,14 +542,9 @@ class Renderer:
             crate = self.crate_risk if risky else self.crate_good
             screen.blit(crate, crate.get_rect(center=(int(x), int(y))))
 
-        # Физические сверкающие монеты
+        # Монеты: золотой вращающийся диск со звездой
         for x, y, amt in snap.get("cd", ()):
-            sx, sy = x + ox, y + oy
-            gl = self._glow((255, 210, 60), 13)
-            screen.blit(gl, gl.get_rect(center=(sx, sy)), special_flags=pygame.BLEND_ADD)
-            w = max(2, int(6 * abs(math.cos(self.frame * 0.22 + x * 0.05))))
-            pygame.draw.ellipse(screen, (255, 205, 40), (sx - w, sy - 6, w * 2, 12))
-            pygame.draw.ellipse(screen, (255, 248, 175), (sx - max(1, w // 2), sy - 4, max(2, w), 8))
+            self._draw_coin_drop(screen, x + ox, y + oy, x)
 
         # Прицельные лучи снайперов (телеграфия)
         for x1, y1, x2, y2, frac in snap.get("sn", ()):
@@ -648,13 +666,10 @@ class Renderer:
     def _pick_music(self, snap, local_index):
         if self.sound is None:
             return
-        players = snap["p"]
         if any(ALIEN_TYPES[a[0]].get("boss") for a in snap["a"]):
             track = "boss"
-        elif local_index < len(players) and "frenzy" in players[local_index][14]:
-            track = "frenzy"
         else:
-            track = "battle" if snap["w"] % 2 == 0 else "main"
+            track = "battle"
         self.sound.set_track(track)
 
     def draw_overlay(self, screen):
@@ -780,38 +795,39 @@ class Renderer:
             pygame.draw.rect(screen, (80, 0, 0), bar)
             pygame.draw.rect(screen, (90, 255, 90), (bar.x, bar.y, int(bar.width * hp_frac), 3))
 
+    def _draw_coin_drop(self, screen, x, y, seed):
+        turn = abs(math.cos(self.frame * 0.12 + seed * 0.05))
+        w = max(3, int(9 * turn))
+        pygame.draw.ellipse(screen, (120, 75, 0), (x - w - 1, y - 10, 2 * w + 2, 20))
+        pygame.draw.ellipse(screen, (255, 200, 30), (x - w, y - 9, 2 * w, 18))
+        if w > 5:
+            pygame.draw.ellipse(screen, (255, 235, 120), (x - w + 2, y - 7, 2 * w - 4, 14), 2)
+            k = w / 9
+            star = [(x + k * r * math.sin(i * math.pi / 5), y - r * math.cos(i * math.pi / 5))
+                    for i, r in enumerate((6, 2.5) * 5)]
+            pygame.draw.polygon(screen, (170, 110, 0), star)
+        if (self.frame + int(seed)) % 40 < 8:      # искорка
+            pygame.draw.line(screen, (255, 255, 255), (x + 5, y - 11), (x + 5, y - 5))
+            pygame.draw.line(screen, (255, 255, 255), (x + 2, y - 8), (x + 8, y - 8))
+
     def _draw_enemy_bullet(self, screen, x, y, kind):
-        rim = {"b": 11, "s": 8, "k": 12, "o": 8}.get(kind)
-        if rim:
-            color = (255, 255, 255) if (self.frame // 6) % 2 else (255, 240, 120)
-            pygame.draw.circle(screen, (10, 0, 0), (x, y), rim + 2)
-            pygame.draw.circle(screen, color, (x, y), rim + 1, 2)
-        if kind == "b":
-            gl = self._glow((240, 70, 240), 14)
+        """Все опасное — красное и колючее, чтобы не путать с монетами."""
+        if kind == "g":
+            gl = self._glow((255, 40, 60), 11)
             screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
-            pygame.draw.circle(screen, (140, 0, 150), (x, y), 9)
-            pygame.draw.circle(screen, (255, 110, 255), (x, y), 6)
-        elif kind == "s":
-            gl = self._glow((90, 240, 255), 11)
-            screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
-            pygame.draw.circle(screen, (0, 110, 150), (x, y), 6)
-            pygame.draw.circle(screen, (190, 255, 255), (x, y), 3)
-        elif kind == "g":
-            gl = self._glow((90, 255, 100), 10)
-            screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
-            pygame.draw.line(screen, (50, 200, 60), (x, y - 8), (x, y + 8), 5)
-            pygame.draw.line(screen, (200, 255, 190), (x, y - 7), (x, y + 7), 2)
-        elif kind == "k":
-            gl = self._glow((255, 140, 40), 16)
-            screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
-            pygame.draw.circle(screen, (140, 50, 0), (x, y), 10)
-            pygame.draw.circle(screen, (255, 150, 35), (x, y), 7)
-            pygame.draw.circle(screen, (255, 245, 175), (x, y), 3)
-        else:
-            gl = self._glow((255, 110, 50), 10)
-            screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
-            pygame.draw.circle(screen, (140, 25, 0), (x, y), 6)
-            pygame.draw.circle(screen, (255, 130, 65), (x, y), 4)
+            pygame.draw.line(screen, (60, 230, 70), (x, y - 9), (x, y + 9), 5)
+            pygame.draw.line(screen, (215, 255, 205), (x, y - 8), (x, y + 8), 2)
+            return
+        radius = {"b": 11, "k": 12, "s": 8}.get(kind, 8)
+        color = (255, 40, 130) if kind == "b" else (255, 45, 45)
+        gl = self._glow((color[0]//2, color[1]//4, color[2]//4), radius + 5)
+        screen.blit(gl, gl.get_rect(center=(x, y)), special_flags=pygame.BLEND_ADD)
+        turn = self.frame * 0.18
+        spikes = [(x + r * math.cos(turn + i * math.pi / 4), y + r * math.sin(turn + i * math.pi / 4))
+                  for i, r in enumerate((radius + 2, radius * 0.45) * 4)]
+        pygame.draw.polygon(screen, color, spikes)
+        pygame.draw.polygon(screen, (60, 0, 10), spikes, 1)
+        pygame.draw.circle(screen, (255, 225, 225), (x, y), max(2, radius // 3))
 
     def _draw_bullet(self, screen, bullet, ox, oy):
         weapon, x, y, vx, vy, ammo_index = bullet[:6]
@@ -824,9 +840,8 @@ class Renderer:
         if weapon == "plasma":
             gl = self._glow(color, 18)
             screen.blit(gl, gl.get_rect(center=(sx, sy)), special_flags=pygame.BLEND_ADD)
-            pygame.draw.circle(screen, (90, 40, 140), (sx, sy), 9)
-            pygame.draw.circle(screen, color, (sx, sy), 7)
-            pygame.draw.circle(screen, (255, 240, 255), (sx, sy), 3)
+            pygame.draw.ellipse(screen, color, (sx - 6, sy - 12, 12, 24))
+            pygame.draw.ellipse(screen, (235, 250, 255), (sx - 3, sy - 7, 6, 14))
             if self.frame % 2 == 0:
                 self.particles.append([x, y, -vx * 0.1, -vy * 0.1, 10, 10, color, 2])
         elif weapon == "laser":

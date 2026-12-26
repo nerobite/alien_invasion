@@ -635,6 +635,8 @@ def main():
     pygame.init()
     pygame.display.set_mode((1, 1))
     images = [make() for make in SPRITES]
+    import hd_art              # детальные корабли, враги и оружие поверх базовых
+    hd_art.main()
     print(f"Сохранено {len(images)} спрайтов в {OUT}")
     return images
 

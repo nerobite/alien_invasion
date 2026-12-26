@@ -7,6 +7,7 @@
 from array import array
 import math
 import random
+import threading
 
 import pygame
 
@@ -95,60 +96,35 @@ def _arpeggio(notes, note_dur=0.065, wave="tri", vol=0.32):
     return _make_sound(out)
 
 
-def _make_music_loop(step_dur=0.20, pitch=1.0, kick_every=4, swap=False):
-    """Зацикленный космический synthwave-луп. pitch — высота, kick_every — плотность бита,
-    swap — вторая половина мелодии вперед (чтобы треки звучали по-разному)."""
-    # Басовая линия (A minor -> F -> C -> G)
-    bass_seq = [
-        110, 110, 220, 110, 110, 165, 110, 131,
-        87.3, 87.3, 174.6, 87.3, 87.3, 130.8, 87.3, 110,
-        130.8, 130.8, 261.6, 130.8, 130.8, 196, 130.8, 165,
-        98, 98, 196, 98, 110, 130.8, 146.8, 164.8,
-    ]
-    lead_seq = [
-        440, 0, 523.2, 659.2, 0, 523.2, 440, 392,
-        349.2, 0, 440, 523.2, 0, 440, 349.2, 329.6,
-        523.2, 0, 659.2, 784, 0, 659.2, 523.2, 440,
-        392, 0, 493.9, 587.3, 659.2, 587.3, 493.9, 440,
-    ]
-    if swap:
-        bass_seq = bass_seq[16:] + bass_seq[:16]
-        lead_seq = lead_seq[16:][::-1] + lead_seq[:16]
-    bass_seq = [f * pitch for f in bass_seq]
-    lead_seq = [f * pitch for f in lead_seq]
-    n_step = int(SAMPLE_RATE * step_dur)
-    total = n_step * len(bass_seq)
-    buf = array("h", [0] * total)
-    b_phase = 0.0
-    l_phase = 0.0
-    p_phase = 0.0
-    idx = 0
-    for step, (bf, lf) in enumerate(zip(bass_seq, lead_seq)):
-        pad_f = bf * 2.0
-        for i in range(n_step):
-            t = i / n_step
-            b_phase += TWO_PI * bf / SAMPLE_RATE
-            p_phase += TWO_PI * pad_f / SAMPLE_RATE
-            # Мягкий пилообразный бас
-            bass = (2.0 * ((b_phase / TWO_PI) % 1.0) - 1.0) * 0.5 + math.sin(b_phase) * 0.5
-            b_env = ((1.0 - t) ** 1.4) * min(1.0, i / 90.0)
-            sample = bass * b_env * 0.14
-            # Мягкий пэд
-            sample += math.sin(p_phase) * 0.045
-            # Арпеджио-лид
-            if lf > 0:
-                l_phase += TWO_PI * lf / SAMPLE_RATE
-                p = (l_phase / TWO_PI) % 1.0
-                lead = 4.0 * abs(p - 0.5) - 1.0
-                l_env = ((1.0 - t) ** 1.8) * min(1.0, i / 120.0)
-                sample += lead * l_env * 0.07
-            # Лёгкий ритмический кик на каждую 4-ю долю
-            if step % kick_every == 0 and i < 1600:
-                kt = i / 1600.0
-                kick = math.sin(TWO_PI * (95.0 * (1.0 - 0.65 * kt)) * (i / SAMPLE_RATE))
-                sample += kick * ((1.0 - kt) ** 2.2) * 0.16
-            buf[idx] = _clamp16(sample)
-            idx += 1
+def _make_music_loop(beat=0.0, pulse=0.0, pitch=1.0):
+    """Спокойная мелодия на 32 секунды: мягкие аккорды и редкие ноты.
+    beat — громкость глухого удара, pulse — громкость баса (для боя и боссов)."""
+    # До мажор — ля минор — фа — соль, по два раза с разными мелодиями
+    chords = [(130.8, 164.8, 196.0), (110.0, 130.8, 164.8), (87.3, 110.0, 130.8), (98.0, 123.5, 146.8)]
+    melody = [(523, 0, 659, 0), (440, 0, 523, 0), (349, 0, 440, 523), (392, 0, 494, 0),
+              (659, 0, 784, 659), (523, 0, 440, 0), (440, 0, 523, 0), (587, 0, 494, 0)]
+    bar = int(SAMPLE_RATE * 4.0)
+    note = bar // 4
+    buf = array("h", [0]) * (bar * len(melody))
+    sin = math.sin
+    for n, notes in enumerate(melody):
+        chord = [TWO_PI * f * pitch / SAMPLE_RATE for f in chords[n % 4]]
+        a1, a2, a3 = chord
+        for i in range(bar):
+            swell = min(1.0, i / (bar * 0.2), (bar - i) / (bar * 0.2))
+            s = (sin(a1 * i) + sin(a2 * i) + sin(a3 * i)) * 0.035 * swell
+            f = notes[i // note]
+            if f:
+                j = i % note
+                env = min(1.0, j / 500.0) * (1.0 - j / note) ** 2
+                s += sin(TWO_PI * f * pitch * j / SAMPLE_RATE) * env * 0.07
+            if beat or pulse:
+                j = i % (note // 2)
+                if pulse:
+                    s += sin(a1 * 0.5 * j) * (1.0 - j / (note // 2)) ** 2 * min(1.0, j / 200.0) * pulse
+                if beat and (i // (note // 2)) % 2 == 0 and j < 2500:
+                    s += sin(TWO_PI * 70.0 * j / SAMPLE_RATE) * (1.0 - j / 2500.0) ** 2 * beat
+            buf[n * bar + i] = _clamp16(s)
     return pygame.mixer.Sound(buffer=buf)
 
 
@@ -219,28 +195,34 @@ class SoundManager:
         }
         self.tracks = {
             "main": _make_music_loop(),
-            "battle": _make_music_loop(0.17, 1.122, swap=True),
-            "boss": _make_music_loop(0.15, 0.749, kick_every=2),
-            "frenzy": _make_music_loop(0.125, 1.335, kick_every=2, swap=True),
         }
+        # Боевые треки досчитываются в фоне, чтобы игра запускалась быстрее
+        threading.Thread(target=self._build_battle_music, daemon=True).start()
         self.track = "main"
         self.music = self.tracks[self.track]
+
+    def _build_battle_music(self):
+        try:
+            self.tracks["battle"] = _make_music_loop(beat=0.09, pulse=0.07)
+            self.tracks["boss"] = _make_music_loop(beat=0.16, pulse=0.10, pitch=0.75)
+        except pygame.error:
+            pass      # игру закрыли раньше, чем досчиталась музыка
 
     def start_music(self):
         if self.available and self.music_enabled and self.music and self.music_channel:
             if not self.music_channel.get_busy():
-                self.music_channel.set_volume(0.55)
+                self.music_channel.set_volume(0.45)
                 self.music_channel.play(self.music, loops=-1)
 
     def set_track(self, name):
         """Переключает музыку: меню/бой/босс/овердрайв."""
-        if not self.available or name == self.track:
+        if not self.available or name == self.track or name not in self.tracks:
             return
         self.track = name
         self.music = self.tracks[name]
         if self.music_enabled and self.music_channel:
-            self.music_channel.play(self.music, loops=-1, fade_ms=300)
-            self.music_channel.set_volume(0.55)
+            self.music_channel.play(self.music, loops=-1, fade_ms=1500)
+            self.music_channel.set_volume(0.45)
 
     def stop_music(self):
         if self.available and self.music_channel:

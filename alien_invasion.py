@@ -47,6 +47,10 @@ class AlienInvasion:
                     self.quit()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     pygame.display.toggle_fullscreen()
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_m:
+                    self.profile.music_enabled = not self.profile.music_enabled
+                    self.sound.set_music(self.profile.music_enabled)
+                    self.profile.save()
                 else:
                     self.scene.handle_event(event)
             self.scene.update()
